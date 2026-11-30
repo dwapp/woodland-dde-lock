@@ -81,7 +81,8 @@ QML 加载并渲染不透明背景（可选模糊）。
 
 **启动参数 `--no-wallpaper`**：不获取壁纸，且背景设为**透明**。此模式用于
 "仿 treeland"场景——由 compositor 侧（woodland wallpaper 层）在锁屏表面下方
-提供壁纸，客户端只画锁屏 UI 本身。
+提供壁纸，客户端只画锁屏 UI 本身。**壁纸的暗化（dim）由合成器侧处理**，
+客户端不做暗化。
 
 **安全警示**：透明模式下若 compositor 侧没有壁纸层，锁屏表面将是透明的，
 桌面内容会透过锁屏显示，构成安全风险。因此：
@@ -235,6 +236,7 @@ v25 版用匿名管道（`pipe2(O_CLOEXEC)`）传密码给 daemon，`SetToken` �
 - 默认：`Accounts1.User.DesktopBackgrounds`（`as`）取第一项；若空则回退
   `GreeterBackground`；再空则纯色背景（不透明，安全）。
 - `--no-wallpaper`：跳过上述读取，背景透明（供 compositor 壁纸透出）。
+- 暗化：由**合成器侧**处理，客户端不做暗化。
 - 模糊：可选，QML `ShaderEffect` 或 `FastBlur`；默认关闭，作为后续增强。
 
 ---
@@ -267,10 +269,33 @@ D-Bus 服务下进行。
 
 ---
 
-## 10. 开放问题（待实现阶段细化）
+## 10. 遗留问题与调研结论
 
-1. qt-session-lock 以 git submodule 还是 vendored 引入？（倾向 submodule）
-2. 光标所在输出的跟踪方式（qt-session-lock 是否已暴露，还是自行监听）。
-3. `--no-wallpaper` 透明模式下，是否仍需要一个"最暗遮罩"防止桌面内容过于
-   清晰透出（安全与观感平衡）。
-4. 用户切换的具体机制：调 `dde-switchtogreeter` 还是 logind session activate。
+### 10.1 本轮补充决策
+
+- **qt-session-lock 引入方式**：以 **git submodule** 引入
+  `third_party/qt-session-lock`，上游
+  `https://github.com/waycrate/qt-session-lock`。
+- **壁纸暗化**：`--no-wallpaper` 透明模式下，壁纸暗化（dim）由**合成器侧**
+  处理，客户端不做暗化（见 §3.3 / §7）。
+
+### 10.2 dde-switchtogreeter 调研结论
+
+经 `apt-get source dde-session-ui` 获取源码
+（`dde-switchtogreeter/src/switchtogreeter.c`）：
+
+- **依赖**：`org.freedesktop.DisplayManager`（lightdm / deepin DDM 提供）+
+  `org.freedesktop.login1`。
+- **wayland 适配**：源码有 wayland 分支——`getenv("WAYLAND_DISPLAY")` 判断，
+  并查 logind session 的 `Type` 属性过滤 wayland session。但核心切换机制
+  仍依赖 `org.freedesktop.DisplayManager.Seat` 的
+  `SwitchToGreeter`/`SwitchToUser` 方法。
+- **对 woodland 的含义**：能否工作取决于系统里是否有 lightdm/DDM 提供
+  DisplayManager 接口，而非合成器本身。woodland 不提供该接口，但
+  woodland + DDE 场景通常已有 display manager。
+
+### 10.3 遗留待细化
+
+1. 光标所在输出的跟踪方式（qt-session-lock 是否已暴露，还是自行监听）。
+2. 用户切换落地：优先 `dde-switchtogreeter`（系统已装 dde-session-ui），
+   降级方案 logind session activate。
