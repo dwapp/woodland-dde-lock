@@ -130,7 +130,7 @@ woodland-dde-lock/
 | 组件 | 职责 | 依赖 |
 | --- | --- | --- |
 | `main` | 参数解析、QML 引擎初始化、把后端暴露给 QML、协调锁生命周期 | 全部后端 + qt-session-lock |
-| `AuthBackend` | 管理 Authenticate1 会话：`Authenticate()` → `Session.Start()/SetToken()`，转发 `Status` 信号 | system D-Bus |
+| `AuthBackend` | 管理 Authenticate1 会话：`Authenticate()` → `Session.Start()/SetTokenByFD()`，转发 `Status` 信号 | system D-Bus |
 | `PowerBackend` | 电源动作与能力查询 | session D-Bus（SessionManager1） |
 | `UserBackend` | 用户列表（含头像、全名、登录态）、多用户切换 | system D-Bus（Accounts1/Logined） |
 | `WallpaperBackend` | 按 `--no-wallpaper` 决定是否取壁纸；返回背景源 | system D-Bus（Accounts1.User） |
@@ -178,7 +178,7 @@ org.deepin.dde.Authenticate1（system bus）
 org.deepin.dde.Authenticate1.Session
   属性: Prompt / FactorsInfo / IsMFA / IsFuzzyMFA / PINLen / Username
   方法: Start(flag, timeout) → state
-        SetToken(flag, token)         # v25 用匿名管道传密码
+        SetTokenByFD(flag, fd)        # snipe/v25 用匿名管道传密码
         End(flag) → failNum
         Quit()
   信号: Status(flag, state, msg)      # AS_Success/AS_Failure/...
@@ -192,7 +192,7 @@ org.deepin.dde.Authenticate1.Session
 2. 把 session 对象绑定到**返回它的 daemon owner**（daemon 重启时 owner 变，
    必须重建 session）。
 3. `Start(flags, timeout)` 开启认证，收到 `AS_Started`。
-4. 用户输密码 → `SetToken(AT_Password, password)`（v25 经匿名管道传 fd）。
+4. 用户输密码 → `SetTokenByFD(AT_Password, fd)`（v25 经匿名管道传 fd）。
 5. 监听 `Status` 信号：
    - `AS_Success` → 触发解锁流程；
    - `AS_Failure` → 清空密码框，显示失败提示；
@@ -209,7 +209,7 @@ org.deepin.dde.Authenticate1.Session
 
 ### 5.3 密码传输安全
 
-v25 版用匿名管道（`pipe2(O_CLOEXEC)`）传密码给 daemon，`SetToken` 收 fd。
+v25 版用匿名管道（`pipe2(O_CLOEXEC)`）传密码给 daemon，`SetTokenByFD` 收 fd。
 客户端侧密码 buffer 用 `explicit_bzero` 清空。v20 用加密 token（非本项目
 目标，若需兼容再议）。
 
@@ -296,6 +296,7 @@ D-Bus 服务下进行。
 
 ### 10.3 遗留待细化
 
-1. 光标所在输出的跟踪方式（qt-session-lock 是否已暴露，还是自行监听）。
-2. 用户切换落地：优先 `dde-switchtogreeter`（系统已装 dde-session-ui），
-   降级方案 logind session activate。
+1. 光标所在输出的跟踪：qt-session-lock v2.1.0 没有暴露 surface→QScreen，
+   实现时给子模块加最小只读 `screen` 属性，并以 `QCursor::pos()` 选择交互输出。
+2. 用户切换落地：优先 `dde-switchtogreeter`（系统已装 dde-session-ui）；首版
+   不做 logind ActivateSession fallback，避免激活错误的 Wayland session。
